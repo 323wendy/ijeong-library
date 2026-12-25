@@ -10,8 +10,8 @@
 
   var C = window.Shelf;
   var COLLECTIONS = C.COLLECTIONS;
-  var LS_KEY = 'reading-app:v1';
-  var SNAP_PREFIX = 'reading-app:v1:snapshot';
+  var LS_KEY = 'ijeong-app:v1';
+  var SNAP_PREFIX = 'ijeong-app:v1:snapshot';
 
   var state = {
     main: 'day',           /* day | culture | writing | drawing | photos */
@@ -76,8 +76,8 @@
   }
 
   function loadStores() {
-    /* 이 기기 저장소는 금고 열쇠로 암호화해서만 남깁니다(reading-app:vault:store).
-       예전 평문(reading-app:v1)이 남아 있으면 한 번 옮겨 담은 뒤 지웁니다. */
+    /* 이 기기 저장소는 금고 열쇠로 암호화해서만 남깁니다(ijeong-app:vault:store).
+       예전 평문(ijeong-app:v1)이 남아 있으면 한 번 옮겨 담은 뒤 지웁니다. */
     var v = window.ShelfVault;
     if (!v) return Promise.resolve(buildStores(readRawStores()));
     return v.localGet('store').then(function (data) {

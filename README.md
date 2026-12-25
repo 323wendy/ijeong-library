@@ -38,7 +38,7 @@
 | `drawings.js` | 🎨 그림 (ShelfDrawing) |
 | `photos.js` | 📷 사진첩 (ShelfPhotos) |
 | `app.js` | 탭 전환, 문화(독서·영상) 화면, 동기화 화면, 시작 |
-| `sw.js` | 서비스워커 — 캐시 이름 `ijeong-v1`, 앱 껍데기는 네트워크 우선 |
+| `sw.js` | 서비스워커 — 캐시 이름 `ijeong-v2`, 앱 껍데기는 네트워크 우선 |
 | `emoji-ko.json` · `stickers/` · `icons/` | 이모지 검색 데이터, 스티커, 앱 아이콘 |
 
 ## 아직 남은 일 (배포 전)

@@ -10,7 +10,7 @@
   'use strict';
 
   var C = root.Shelf;
-  var CFG_KEY = 'reading-app:sync';
+  var CFG_KEY = 'ijeong-app:sync';
   var API = 'https://api.github.com';
   var DEFAULT_REPO = '323wendy/ijeong-library';
   var PUSH_DELAY = 900;     /* 연달아 고칠 때 커밋이 쏟아지지 않게 잠깐 모읍니다 */

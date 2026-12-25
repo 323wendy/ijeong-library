@@ -325,7 +325,7 @@
      · 아래 띠: 가로 = 밝기(L 0~100%), 세로 = 채도(위는 선명 100%, 아래는 회색 0%).
        왼쪽 끝은 검정, 오른쪽 끝은 흰색, 가운데 아래쪽은 회색입니다.
      · 고른 색은 늘 '#rrggbb' 여섯 자리 hex 하나로만 다룹니다(저장·동기화 형식 그대로). */
-  var LAST_COLOR_KEY = 'my_library_pen_color_v1';
+  var LAST_COLOR_KEY = 'ijeong_pen_color_v1';
   var TONE_SAT_TOP = 0.55;   /* 아래 띠의 위 55%는 선명도 100% */
   var TONE_GRAY_FROM = 0.85; /* 85%~아래는 완전한 회색(채도 0) — 손가락으로 집기 쉽게 */
   var TONE_BANDS = 12;
@@ -549,7 +549,7 @@
 
   function readCfg() {
     try {
-      var d = JSON.parse(root.localStorage.getItem('reading-app:sync') || 'null') || {};
+      var d = JSON.parse(root.localStorage.getItem('ijeong-app:sync') || 'null') || {};
       st.token = typeof d.token === 'string' ? d.token : '';
       st.repo = typeof d.repo === 'string' && d.repo ? d.repo : '';
     } catch (e) { st.token = ''; }

@@ -14,9 +14,9 @@
 
   var C = root.Shelf;
   var HEADER_FILE = 'vault.enc.json';
-  var LS_HEADER = 'reading-app:vault:header';     /* 공개 머리말(salt·iter·확인용 암호문) 캐시 */
-  var LS_PREFIX = 'reading-app:vault:';           /* 암호문 캐시(평문 아님) */
-  var CFG_KEY = 'reading-app:sync';               /* 앱 동기화 설정(같은 토큰·저장소) */
+  var LS_HEADER = 'ijeong-app:vault:header';     /* 공개 머리말(salt·iter·확인용 암호문) 캐시 */
+  var LS_PREFIX = 'ijeong-app:vault:';           /* 암호문 캐시(평문 아님) */
+  var CFG_KEY = 'ijeong-app:sync';               /* 앱 동기화 설정(같은 토큰·저장소) */
   var API = 'https://api.github.com';
   var DEFAULT_REPO = '323wendy/ijeong-library';
   var ITER = 210000;

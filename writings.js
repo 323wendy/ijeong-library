@@ -103,7 +103,7 @@
 
   function readCfg() {
     try {
-      var d = JSON.parse(root.localStorage.getItem('reading-app:sync') || 'null') || {};
+      var d = JSON.parse(root.localStorage.getItem('ijeong-app:sync') || 'null') || {};
       st.token = typeof d.token === 'string' ? d.token : '';
       st.repo = typeof d.repo === 'string' && d.repo ? d.repo : '';
     } catch (e) { st.token = ''; }
