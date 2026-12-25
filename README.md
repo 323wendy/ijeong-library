@@ -1,4 +1,4 @@
-# ✨ 이정이의 기록 (`ijeong-library`)
+# ✨ my scrapbook (`ijeong-library`)
 
 문민아 님의 딸 **한이정**이 쓰는 개인 기록 웹앱입니다.
 엄마의 `나만의 기록`(my-library)을 바탕으로 하되, 이정이에게 맞게 다시 만들었어요.
@@ -38,8 +38,9 @@
 | `drawings.js` | 🎨 그림 (ShelfDrawing) |
 | `photos.js` | 📷 사진첩 (ShelfPhotos) |
 | `app.js` | 탭 전환, 문화(독서·영상) 화면, 동기화 화면, 시작 |
-| `sw.js` | 서비스워커 — 캐시 이름 `ijeong-v2`, 앱 껍데기는 네트워크 우선 |
+| `sw.js` | 서비스워커 — 캐시 이름 `ijeong-v3`, 앱 껍데기는 네트워크 우선 |
 | `emoji-ko.json` · `stickers/` · `icons/` | 이모지 검색 데이터, 스티커, 앱 아이콘 |
+| `fonts/caveat-latin.woff2` | 제목(`my scrapbook`) 전용 손글씨 폰트 Caveat (Google Fonts, OFL) |
 
 ## 아직 남은 일 (배포 전)
 

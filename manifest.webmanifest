@@ -1,7 +1,7 @@
 {
-  "name": "이정이의 기록",
-  "short_name": "이정이의 기록",
-  "description": "이정이의 하루 달력, 독서·영상, 글쓰기 책장, 그림, 사진첩을 한곳에 모은 기록 앱",
+  "name": "my scrapbook",
+  "short_name": "my scrapbook",
+  "description": "my scrapbook — 이정이의 하루 달력, 독서·영상, 글쓰기 책장, 그림, 사진첩을 한곳에 모은 기록 앱",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./",

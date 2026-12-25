@@ -468,10 +468,10 @@
 
   function renderLock() {
     var setup = ui.mode === 'setup';
-    if (els.title) els.title.textContent = '이정이의 기록';
+    if (els.title) els.title.textContent = 'my scrapbook';
     if (els.lead) {
       els.lead.textContent = setup
-        ? '이정이의 기록을 처음 여는 거예요. 새 비밀번호를 정해 주세요.'
+        ? 'my scrapbook을 처음 여는 거예요. 새 비밀번호를 정해 주세요.'
         : '비밀번호를 넣으면 기록이 열려요.';
     }
     if (els.emoji) els.emoji.textContent = setup ? '🔐' : '✨';
@@ -516,7 +516,7 @@
     var setup = ui.mode === 'setup';
     if (els.lead) {
       els.lead.textContent = setup
-        ? '이정이의 기록을 처음 여는 거예요. 새 비밀번호를 정해 주세요.'
+        ? 'my scrapbook을 처음 여는 거예요. 새 비밀번호를 정해 주세요.'
         : '비밀번호를 넣으면 기록이 열려요.';
     }
   }
