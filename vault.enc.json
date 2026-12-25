@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "app": "이정이의 기록",
+  "kind": "vault",
+  "alg": "AES-GCM",
+  "kdf": "PBKDF2-SHA256",
+  "iter": 210000,
+  "salt": "FBVzfm2ijzzLx9Av/Fmmvw==",
+  "check": {
+    "iv": "H/TtQ16VCIw5byKT",
+    "data": "bn4tN4lcGWVFKx5OrdFYX2Ai1gC9fb0ZoucuL6dJknWZH0dH/vTKuUWx"
+  },
+  "updatedAt": "2026-12-25T13:08:07.230Z"
+}
