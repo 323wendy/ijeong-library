@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body class="is-locked">
 
@@ -291,7 +291,32 @@
         </div>
         <div class="diary-scroll dr-scroll">
           <div class="diary-board dr-board" id="dr-board">
+            <img class="dtrace" id="dr-trace" alt="" hidden>
             <canvas id="dr-canvas" width="800" height="560"></canvas>
+            <div class="dtrace-handle" id="dr-trace-handle" hidden></div>
+            <div class="dtrace-badge" id="dr-trace-badge" hidden>끌어서 이동 · 두 손가락 확대/축소</div>
+          </div>
+          <div class="dr-trace-row">
+            <button type="button" class="dr-trace-btn" id="dr-trace-btn">✍️ 밑그림</button>
+            <input type="file" id="dr-trace-input" accept="image/*" hidden>
+          </div>
+          <div class="diary-tracebar" id="dr-trace-bar" hidden>
+            <div class="dtrace-row">
+              <label class="dtrace-lab" for="dr-trace-opacity">연하기</label>
+              <input type="range" class="dtrace-range" id="dr-trace-opacity" min="10" max="100" step="5" value="30" aria-label="밑그림 연하기">
+              <span class="dtrace-pct" id="dr-trace-pct">30%</span>
+              <button type="button" class="dtrace-toggle" id="dr-trace-toggle" aria-pressed="true" title="밑그림 보이기·숨기기">숨기기</button>
+            </div>
+            <div class="dtrace-row">
+              <label class="dtrace-lab" for="dr-trace-scale">크기</label>
+              <input type="range" class="dtrace-range" id="dr-trace-scale" min="30" max="300" step="5" value="100" aria-label="밑그림 크기">
+              <span class="dtrace-pct" id="dr-trace-scale-pct">100%</span>
+              <button type="button" class="dtrace-lock" id="dr-trace-lock" aria-pressed="false" title="밑그림을 끌어서 옮기거나 크기 바꾸기">✋ 위치/크기</button>
+            </div>
+            <div class="dtrace-row dtrace-actions">
+              <button type="button" class="dtrace-reset" id="dr-trace-reset">원래대로</button>
+              <button type="button" class="dtrace-clear" id="dr-trace-clear">밑그림 지우기</button>
+            </div>
           </div>
         </div>
         <div class="dr-editor-actions">
@@ -693,7 +718,7 @@
 <script src="storage.js?v=2"></script>
 <script src="diary.js?v=2"></script>
 <script src="writings.js?v=2"></script>
-<script src="drawings.js?v=2"></script>
+<script src="drawings.js?v=3"></script>
 <script src="photos.js?v=2"></script>
 <script src="app.js?v=2"></script>
 </body>

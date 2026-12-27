@@ -70,7 +70,19 @@
     drawing: false,
     pointerId: null,
     changed: false,
-    restoring: false
+    restoring: false,
+    /* 밑그림(따라 그리기) — 불러온 그림을 보드 캔버스 아래에 연하게 깔아 보기만 합니다.
+       메모리 전용(ObjectURL)이라 저장·동기화 객체에 넣지 않고 dr.changed 도 건드리지 않습니다. */
+    traceUrl: '',
+    traceOpacity: 30,     /* 연하기(%) 10~100 */
+    traceHidden: false,   /* 보이기/숨기기 토글 */
+    /* 밑그림 위치·크기 — 보드 크기 대비 이동(traceX·traceY %, 보드 기준이라 화면이 커지거나 작아져도 비율 유지)
+       와 배율(traceScale 0.3~3.0). traceUnlocked: false = 고정(바로 그리기), true = 위치·크기 조절 모드.
+       모두 메모리 전용이라 저장·동기화 객체에 넣지 않고 dr.changed 도 건드리지 않습니다. */
+    traceX: 0,
+    traceY: 0,
+    traceScale: 1,
+    traceUnlocked: false
   };
 
   /* ---------------- 도우미 ---------------- */
@@ -516,6 +528,216 @@
     return data;
   }
 
+  /* ---------------- 밑그림(따라 그리기) ----------------
+     고른 그림을 원본 비율 그대로(object-fit: contain) 보드에 연하게 깔아 그 위에 따라 그립니다.
+     ObjectURL 은 메모리에만 있어 저장·동기화되지 않고, 에디터를 닫으면 바로 풀어 줍니다.
+     · 지우개·그림 전체 지우기는 캔버스만 지우므로 밑그림은 그대로 남습니다.
+     · 저장(내보내기)은 캔버스만 담으므로 밑그림은 저장된 그림에 섞이지 않습니다. */
+
+  var TRACE_SCALE_MIN = 0.3;
+  var TRACE_SCALE_MAX = 3.0;
+  var TRACE_SHIFT_MAX = 100;   /* 보드 크기 대비 % — 화면 밖으로 완전히 사라지지 않게 ±100% 안에서만 */
+  var tracePointers = {};      /* 지금 닿고 있는 손가락·포인터: pointerId → { id, x, y } */
+  var traceGesture = null;     /* 끌기·핀치 시작 기준값 */
+
+  function clampTraceScale(v) {
+    v = Number(v);
+    if (!isFinite(v)) v = 1;
+    return Math.min(TRACE_SCALE_MAX, Math.max(TRACE_SCALE_MIN, v));
+  }
+
+  function clampTraceShift(v) {
+    v = Number(v);
+    if (!isFinite(v)) v = 0;
+    return Math.min(TRACE_SHIFT_MAX, Math.max(-TRACE_SHIFT_MAX, v));
+  }
+
+  function resetTracePointers() {
+    tracePointers = {};
+    traceGesture = null;
+  }
+
+  function resetTraceTransform() {
+    dr.traceX = 0;
+    dr.traceY = 0;
+    dr.traceScale = 1;
+    dr.traceUnlocked = false;
+    resetTracePointers();
+  }
+
+  function renderTrace() {
+    var img = els.boardTrace;
+    var has = !!dr.traceUrl;
+    var pct = Math.min(100, Math.max(0, Number(dr.traceOpacity) || 0));
+    var sc = clampTraceScale(dr.traceScale);
+    var tx = clampTraceShift(dr.traceX);
+    var ty = clampTraceShift(dr.traceY);
+    dr.traceScale = sc;
+    dr.traceX = tx;
+    dr.traceY = ty;
+    var scPct = Math.round(sc * 100);
+    /* 위치·크기 조절 모드이며 밑그림이 보일 때만 이동 레이어와 안내 배지를 켭니다. */
+    var moving = has && !!dr.traceUnlocked && !dr.traceHidden;
+    if (img) {
+      if (has) {
+        if (img.getAttribute('src') !== dr.traceUrl) img.src = dr.traceUrl;
+        img.hidden = !!dr.traceHidden;
+        img.style.opacity = (pct / 100).toFixed(2);
+        /* transform-origin: center center — translate % 는 밑그림 요소(보드와 같은 크기) 기준입니다. */
+        img.style.transform = 'translate(' + tx.toFixed(2) + '%, ' + ty.toFixed(2) + '%) scale(' + sc.toFixed(3) + ')';
+      } else {
+        img.removeAttribute('src');
+        img.hidden = true;
+        img.style.opacity = '';
+        img.style.transform = '';
+      }
+    }
+    if (els.board) els.board.classList.toggle('is-tracing-move', moving);
+    if (els.traceHandle) els.traceHandle.hidden = !moving;
+    if (els.traceBadge) els.traceBadge.hidden = !moving;
+    if (els.traceBar) els.traceBar.hidden = !has;
+    if (els.traceBtn) els.traceBtn.classList.toggle('has-trace', has);
+    if (els.traceOpacity) els.traceOpacity.value = String(pct);
+    if (els.tracePct) els.tracePct.textContent = Math.round(pct) + '%';
+    if (els.traceToggle) {
+      els.traceToggle.textContent = dr.traceHidden ? '보이기' : '숨기기';
+      els.traceToggle.setAttribute('aria-pressed', dr.traceHidden ? 'false' : 'true');
+    }
+    if (els.traceScale) els.traceScale.value = String(scPct);
+    if (els.traceScalePct) els.traceScalePct.textContent = scPct + '%';
+    if (els.traceLock) {
+      els.traceLock.textContent = dr.traceUnlocked ? '🔒 고정' : '✋ 위치/크기';
+      els.traceLock.setAttribute('aria-pressed', dr.traceUnlocked ? 'true' : 'false');
+      els.traceLock.title = dr.traceUnlocked ? '밑그림 위치·크기 고정하고 그리기' : '밑그림을 끌어서 옮기거나 크기 바꾸기';
+    }
+  }
+
+  function clearTrace() {
+    if (dr.traceUrl) {
+      try { root.URL.revokeObjectURL(dr.traceUrl); } catch (e) { /* noop */ }
+    }
+    dr.traceUrl = '';
+    dr.traceOpacity = 30;
+    dr.traceHidden = false;
+    resetTraceTransform();
+    renderTrace();
+  }
+
+  function onTraceFile(file) {
+    if (!file) return;
+    if (file.type && !/^image\//.test(file.type)) {
+      toast('그림 파일만 밑그림으로 넣을 수 있어요.');
+      return;
+    }
+    var url = root.URL.createObjectURL(file);
+    var probe = new Image();
+    probe.onload = function () {
+      var prev = dr.traceUrl;
+      dr.traceUrl = url;
+      dr.traceHidden = false;
+      resetTraceTransform();
+      renderTrace();
+      if (prev && prev !== url) {
+        try { root.URL.revokeObjectURL(prev); } catch (e) { /* noop */ }
+      }
+      toast('밑그림을 깔았어요. 연하게 보이는 그림 위에 따라 그려 보세요.');
+    };
+    probe.onerror = function () {
+      try { root.URL.revokeObjectURL(url); } catch (e) { /* noop */ }
+      toast('밑그림을 읽지 못했어요. 다른 그림으로 해 보세요.');
+    };
+    probe.src = url;
+  }
+
+  /* ---------------- 밑그림 위치·크기 제스처 ----------------
+     traceUnlocked === true 일 때만 보드 전체를 덮는 #dr-trace-handle 이 입력을 받습니다.
+     · 1포인터 끌기: 보드 크기 대비 % 로 traceX·traceY 이동
+     · 2포인터 핀치: 두 손가락 거리 비율로 traceScale, 가운데 점의 이동을 위치에 반영
+     · 마우스 휠: 크기를 5%씩 조금씩 바꿉니다(데스크톱 보조). */
+
+  function tracePointerList() {
+    var out = [];
+    for (var k in tracePointers) {
+      if (Object.prototype.hasOwnProperty.call(tracePointers, k)) out.push(tracePointers[k]);
+    }
+    return out;
+  }
+
+  /* 지금 닿아 있는 포인터(1개=끌기, 2개=핀치)를 기준으로 제스처 시작값을 다시 잡습니다. */
+  function traceBaseFromPointers() {
+    var list = tracePointerList();
+    if (!list.length) { traceGesture = null; return; }
+    if (list.length === 1) {
+      traceGesture = { mode: 'drag', pid: list[0].id, sx: list[0].x, sy: list[0].y, x0: dr.traceX, y0: dr.traceY };
+    } else {
+      var a = list[0], c = list[1];
+      var dx = c.x - a.x, dy = c.y - a.y;
+      traceGesture = {
+        mode: 'pinch', idA: a.id, idB: c.id,
+        d0: Math.max(1, Math.sqrt(dx * dx + dy * dy)),
+        mx: (a.x + c.x) / 2, my: (a.y + c.y) / 2,
+        s0: dr.traceScale, x0: dr.traceX, y0: dr.traceY
+      };
+    }
+  }
+
+  function onTraceHandleDown(e) {
+    if (!dr.traceUrl || !dr.traceUnlocked || dr.traceHidden) return;
+    if (e.pointerType === 'mouse' && typeof e.button === 'number' && e.button !== 0) return;
+    var h = els.traceHandle;
+    if (h && h.setPointerCapture) {
+      try { h.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+    }
+    tracePointers[e.pointerId] = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    traceBaseFromPointers();
+    e.preventDefault();
+  }
+
+  function onTraceHandleMove(e) {
+    if (!traceGesture || !tracePointers[e.pointerId]) return;
+    tracePointers[e.pointerId].x = e.clientX;
+    tracePointers[e.pointerId].y = e.clientY;
+    var b = els.board ? els.board.getBoundingClientRect() : null;
+    if (!b || !b.width || !b.height) return;
+    var g = traceGesture;
+    if (g.mode === 'drag') {
+      if (e.pointerId !== g.pid) return;
+      dr.traceX = clampTraceShift(g.x0 + (e.clientX - g.sx) / b.width * 100);
+      dr.traceY = clampTraceShift(g.y0 + (e.clientY - g.sy) / b.height * 100);
+    } else {
+      var a = tracePointers[g.idA], c = tracePointers[g.idB];
+      if (!a || !c) return;
+      var dx = c.x - a.x, dy = c.y - a.y;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      dr.traceScale = clampTraceScale(g.s0 * (d / g.d0));
+      var mx = (a.x + c.x) / 2, my = (a.y + c.y) / 2;
+      dr.traceX = clampTraceShift(g.x0 + (mx - g.mx) / b.width * 100);
+      dr.traceY = clampTraceShift(g.y0 + (my - g.my) / b.height * 100);
+    }
+    renderTrace();
+    e.preventDefault();
+  }
+
+  function onTraceHandleUp(e) {
+    if (!tracePointers[e.pointerId]) return;
+    delete tracePointers[e.pointerId];
+    /* 한 손가락이 남으면 그 손가락의 지금 자리에서 끌기를 이어 갑니다. */
+    traceBaseFromPointers();
+    var h = els.traceHandle;
+    try {
+      if (h && h.hasPointerCapture && h.hasPointerCapture(e.pointerId)) h.releasePointerCapture(e.pointerId);
+    } catch (err) { /* noop */ }
+  }
+
+  function onTraceWheel(e) {
+    if (!dr.traceUrl || !dr.traceUnlocked || dr.traceHidden) return;
+    e.preventDefault();
+    /* 한 번 넘길 때 5%씩(슬라이더 step 과 같게) — 트랙패드 관성으로 확 뛰지 않게 합니다. */
+    var step = e.deltaY < 0 ? 0.05 : -0.05;
+    dr.traceScale = clampTraceScale(Math.round((dr.traceScale + step) * 100) / 100);
+    renderTrace();
+  }
+
   /* ---------------- 색·굵기 그리기 ---------------- */
 
   function drawColorPicker() {
@@ -615,6 +837,8 @@
 
   function onPointerDown(e) {
     if (e.pointerType === 'mouse' && typeof e.button === 'number' && e.button !== 0) return;
+    /* 밑그림 위치·크기 조절 중에는 캔버스에 선이 그려지지 않게 막습니다(핸들이 위에서 입력을 받고 있음). */
+    if (dr.traceUnlocked && dr.traceUrl && !dr.traceHidden) return;
     var g = ctx();
     if (!g) return;
     pushUndo();
@@ -697,6 +921,7 @@
   }
 
   function openEditor(item) {
+    clearTrace();
     st.editingId = item ? item.id : '';
     dr.undo = [];
     dr.redo = [];
@@ -726,6 +951,7 @@
     if (els.title) els.title.value = '';
     clearCanvas();
     dr.changed = false;
+    clearTrace();
     setStage('gallery');
     root.scrollTo(0, 0);
   }
@@ -836,7 +1062,21 @@
       download: $('dr-download'),
       deleteBtn: $('dr-delete'),
       save: $('dr-save'),
-      savedStamp: $('dr-saved-stamp')
+      savedStamp: $('dr-saved-stamp'),
+      boardTrace: $('dr-trace'),
+      traceBtn: $('dr-trace-btn'),
+      traceInput: $('dr-trace-input'),
+      traceBar: $('dr-trace-bar'),
+      traceOpacity: $('dr-trace-opacity'),
+      tracePct: $('dr-trace-pct'),
+      traceToggle: $('dr-trace-toggle'),
+      traceScale: $('dr-trace-scale'),
+      traceScalePct: $('dr-trace-scale-pct'),
+      traceLock: $('dr-trace-lock'),
+      traceReset: $('dr-trace-reset'),
+      traceHandle: $('dr-trace-handle'),
+      traceBadge: $('dr-trace-badge'),
+      traceClear: $('dr-trace-clear')
     };
 
     if (els.newBtn) els.newBtn.addEventListener('click', function () { openEditor(null); });
@@ -855,6 +1095,74 @@
     if (els.save) els.save.addEventListener('click', function () { saveEditor(false); });
     if (els.download) els.download.addEventListener('click', downloadEditor);
     if (els.deleteBtn) els.deleteBtn.addEventListener('click', deleteEditorItem);
+
+    /* 밑그림 — 불러오기·연하기·숨기기·크기·위치/고정·원래대로·지우기 */
+    if (els.traceBtn && els.traceInput) {
+      els.traceBtn.addEventListener('click', function () { els.traceInput.click(); });
+      els.traceInput.addEventListener('change', function () {
+        var f = els.traceInput.files && els.traceInput.files[0];
+        els.traceInput.value = '';
+        if (f) onTraceFile(f);
+      });
+    }
+    if (els.traceOpacity) {
+      els.traceOpacity.addEventListener('input', function () {
+        dr.traceOpacity = Math.min(100, Math.max(0, Number(els.traceOpacity.value) || 0));
+        renderTrace();
+      });
+    }
+    if (els.traceToggle) {
+      els.traceToggle.addEventListener('click', function () {
+        if (!dr.traceUrl) return;
+        dr.traceHidden = !dr.traceHidden;
+        /* 숨긴 채로는 옮기거나 키울 수 없으니 숨길 때는 위치·크기 조절 모드도 끕니다. */
+        if (dr.traceHidden) { dr.traceUnlocked = false; resetTracePointers(); }
+        renderTrace();
+      });
+    }
+    if (els.traceScale) {
+      els.traceScale.addEventListener('input', function () {
+        dr.traceScale = clampTraceScale((Number(els.traceScale.value) || 100) / 100);
+        renderTrace();
+      });
+    }
+    if (els.traceLock) {
+      els.traceLock.addEventListener('click', function () {
+        if (!dr.traceUrl) return;
+        dr.traceUnlocked = !dr.traceUnlocked;
+        /* 숨김 상태에서 위치/크기를 누르면 자동으로 다시 보이게 합니다. */
+        if (dr.traceHidden) dr.traceHidden = false;
+        resetTracePointers();
+        renderTrace();
+        if (dr.traceUnlocked) toast('밑그림을 끌어서 옮기고, 두 손가락(마우스 휠)으로 크기를 바꿔 보세요. 다 되면 🔒 고정을 누르세요.');
+      });
+    }
+    if (els.traceReset) {
+      els.traceReset.addEventListener('click', function () {
+        if (!dr.traceUrl) return;
+        dr.traceX = 0;
+        dr.traceY = 0;
+        dr.traceScale = 1;
+        traceBaseFromPointers();
+        renderTrace();
+        toast('밑그림을 원래 자리·크기로 되돌렸어요.');
+      });
+    }
+    if (els.traceHandle) {
+      els.traceHandle.addEventListener('pointerdown', onTraceHandleDown);
+      els.traceHandle.addEventListener('pointermove', onTraceHandleMove);
+      els.traceHandle.addEventListener('pointerup', onTraceHandleUp);
+      els.traceHandle.addEventListener('pointercancel', onTraceHandleUp);
+      els.traceHandle.addEventListener('wheel', onTraceWheel, { passive: false });
+      els.traceHandle.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    }
+    if (els.traceClear) {
+      els.traceClear.addEventListener('click', function () {
+        if (!dr.traceUrl) return;
+        clearTrace();
+        toast('밑그림을 지웠어요. 그린 선은 그대로 있어요.');
+      });
+    }
 
     var c = canvas();
     if (c) {
@@ -1013,6 +1321,7 @@
     st.editingId = '';
     st.shown = false;
     dr.undo = []; dr.redo = []; dr.drawing = false;
+    clearTrace();
     if (els.list) els.list.innerHTML = '';
     if (els.gallery) els.gallery.hidden = false;
     if (els.editor) els.editor.hidden = true;
@@ -1041,7 +1350,11 @@
         widthId: dr.widthId,
         undo: dr.undo.length,
         redo: dr.redo.length,
-        titles: st.items.map(function (d) { return d.title + '|' + (d.image || '').slice(0, 16); })
+        titles: st.items.map(function (d) { return d.title + '|' + (d.image || '').slice(0, 16); }),
+        trace: {
+          on: !!dr.traceUrl, opacity: dr.traceOpacity, hidden: dr.traceHidden,
+          x: dr.traceX, y: dr.traceY, scale: dr.traceScale, unlocked: dr.traceUnlocked
+        }
       };
     },
     _canvasPoint: function (x, y) { return pointAt({ clientX: x, clientY: y }); }
