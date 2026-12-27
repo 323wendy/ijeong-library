@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="styles.css?v=4">
+<link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body class="is-locked">
 
@@ -290,9 +290,18 @@
           </div>
         </div>
         <div class="diary-scroll dr-scroll">
+          <div class="dr-zoombar" id="dr-zoom-bar" role="group" aria-label="화면 확대·이동">
+            <button type="button" class="dr-zoom-btn" id="dr-zoom-out" aria-label="화면 축소" title="축소">－</button>
+            <button type="button" class="dr-zoom-pct" id="dr-zoom-pct" title="누르면 100%로 되돌리기" aria-label="화면 배율 100%, 누르면 100%로 되돌리기">100%</button>
+            <button type="button" class="dr-zoom-btn" id="dr-zoom-in" aria-label="화면 확대" title="확대">＋</button>
+            <span class="dr-zoom-state" id="dr-zoom-state" hidden>확대 중</span>
+            <button type="button" class="dr-zoom-pan" id="dr-zoom-pan" aria-pressed="false" disabled title="100%에서는 이동할 곳이 없어요. 먼저 ＋ 로 확대해 보세요.">🖐 이동</button>
+          </div>
           <div class="diary-board dr-board" id="dr-board">
-            <img class="dtrace" id="dr-trace" alt="" hidden>
-            <canvas id="dr-canvas" width="800" height="560"></canvas>
+            <div class="dr-zoom" id="dr-zoom">
+              <img class="dtrace" id="dr-trace" alt="" hidden>
+              <canvas id="dr-canvas" width="800" height="560"></canvas>
+            </div>
             <div class="dtrace-handle" id="dr-trace-handle" hidden></div>
             <div class="dtrace-badge" id="dr-trace-badge" hidden>끌어서 이동 · 두 손가락 확대/축소</div>
           </div>
@@ -718,7 +727,7 @@
 <script src="storage.js?v=2"></script>
 <script src="diary.js?v=2"></script>
 <script src="writings.js?v=2"></script>
-<script src="drawings.js?v=3"></script>
+<script src="drawings.js?v=4"></script>
 <script src="photos.js?v=2"></script>
 <script src="app.js?v=2"></script>
 </body>

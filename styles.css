@@ -3617,6 +3617,96 @@ textarea.wr-ch-body {
 .dr-tools { padding: 0 16px 6px; }
 .dr-scroll { padding: 0 16px 10px; overflow: visible; }
 .dr-board { margin: 0 auto; }
+
+/* 화면 확대·이동(디테일 그리기) — 보드 바로 위 1줄 컨트롤 바.
+   － / 현재 배율(누르면 100% 복귀) / ＋ / 확대 중 표시 / 🖐 이동 토글 */
+.dr-zoombar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 0 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(120, 96, 84, .06);
+}
+.dr-zoom-btn,
+.dr-zoom-pct,
+.dr-zoom-pan {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: #7d6f67;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: -.2px;
+  white-space: nowrap;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, transform .12s ease, opacity .15s ease;
+}
+.dr-zoom-btn { width: 32px; padding: 0; font-size: 15px; font-weight: 800; line-height: 1; }
+.dr-zoom-pct {
+  min-width: 54px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.dr-zoom-pct.is-zoomed {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.dr-zoom-state {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: -.2px;
+  color: var(--accent-ink);
+  white-space: nowrap;
+}
+.dr-zoom-state[hidden] { display: none; }
+.dr-zoom-pan { margin-left: auto; padding: 0 11px; }
+.dr-zoom-pan[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(138, 118, 194, .35);
+}
+.dr-zoom-btn:disabled,
+.dr-zoom-pan:disabled { opacity: .38; cursor: default; }
+.dr-zoom-btn:active:not(:disabled),
+.dr-zoom-pct:active:not(:disabled),
+.dr-zoom-pan:active:not(:disabled) { transform: scale(.96); }
+
+/* 확대 스테이지 — #dr-board 는 overflow:hidden 뷰포트, 안의 #dr-zoom(모눈 + 밑그림 + 캔버스)을
+   CSS transform 하나로 함께 확대·이동합니다. 캔버스 비트맵(800×560)과 저장 그림은 늘 그대로입니다. */
+.dr-board::before { content: none; }
+.dr-zoom {
+  position: relative;
+  z-index: 0;
+  width: 100%;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.dr-zoom::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28'%3E%3Cpath d='M0 .6H28M.6 0V28' fill='none' stroke='%23c9b4a5' stroke-width='1.1' stroke-dasharray='2.8 4.2' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-size: 3.5% 5%;
+  opacity: .5;
+  pointer-events: none;
+}
+.dr-board.is-view-pan #dr-canvas { cursor: grab; }
+.dr-board.is-view-pan.is-view-panning #dr-canvas { cursor: grabbing; }
 /* 그림 에디터의 ✍️ 밑그림 버튼 줄 — 보드 바로 아래, 컨트롤 바는 밑그림을 불러왔을 때만 이 아래에 펼쳐집니다. */
 .dr-trace-row {
   display: flex;

@@ -20,6 +20,10 @@
   var CANVAS_W = 800;
   var CANVAS_H = 560;
   var MAX_UNDO = 20;
+  /* 화면 확대 단계 — ＋/－ 버튼은 50%씩(100 → 150 → 200 → … → 400), 핀치·휠은 연속값(1~4). */
+  var VIEW_MIN = 1;
+  var VIEW_MAX = 4;
+  var VIEW_STEP = 0.5;
 
   var DEFAULT_INK = '#3b3532';
   var WIDTHS = [
@@ -82,7 +86,17 @@
     traceX: 0,
     traceY: 0,
     traceScale: 1,
-    traceUnlocked: false
+    traceUnlocked: false,
+    /* 화면 확대·이동(디테일 그리기) — 보드(#dr-board) 안 #dr-zoom 레이어만 CSS transform 으로 확대합니다.
+       · viewScale 1~4, viewX·viewY 는 보드 기준 픽셀 이동량(보드 밖으로 캔버스가 완전히 벗어나지 않게 clamp).
+       · viewPan: 🖐 이동 모드(켜면 1포인터 드래그 = 화면 이동, 그림 안 그려짐).
+       · 캔버스 비트맵은 800×560 그대로라 확대 상태로 저장해도 저장 그림은 전체 원본입니다.
+       · 모두 메모리 전용이라 저장·동기화 객체에 넣지 않습니다. */
+    viewScale: 1,
+    viewX: 0,
+    viewY: 0,
+    viewPan: false,
+    viewPanning: false
   };
 
   /* ---------------- 도우미 ---------------- */
@@ -435,6 +449,9 @@
     g.lineJoin = 'round';
   }
 
+  /* 화면 좌표 → 캔버스 비트맵 좌표(0~800 × 0~560).
+     getBoundingClientRect 는 부모 #dr-zoom 의 CSS transform(확대·이동)이 적용된 실제 화면 크기·위치를 돌려주므로
+     확대(200%·300%…)·이동 상태에서도 닿은 자리의 정확한 픽셀에 그려집니다. */
   function pointAt(ev) {
     var c = canvas();
     var rect = c.getBoundingClientRect();
@@ -610,6 +627,8 @@
       els.traceLock.setAttribute('aria-pressed', dr.traceUnlocked ? 'true' : 'false');
       els.traceLock.title = dr.traceUnlocked ? '밑그림 위치·크기 고정하고 그리기' : '밑그림을 끌어서 옮기거나 크기 바꾸기';
     }
+    /* 밑그림 조절 모드에서는 확대 컨트롤을 잠시 막고, 풀면 다시 켜지도록 버튼 상태를 맞춥니다. */
+    if (els.zoom) renderView();
   }
 
   function clearTrace() {
@@ -738,6 +757,255 @@
     renderTrace();
   }
 
+  /* ---------------- 화면 확대·이동 (디테일 그리기) ----------------
+     #dr-board(overflow: hidden) 안의 #dr-zoom(모눈 + 밑그림 + 캔버스)에
+     translate(viewX, viewY) scale(viewScale) 을 겁니다. 캔버스는 CSS 만 커지고 비트맵은 800×560 그대로입니다.
+     · ＋/－/100% 버튼, Ctrl+휠(또는 🖐 이동 모드에서 휠), 두 손가락 핀치로 확대·이동합니다.
+     · 그리기 좌표는 canvas.getBoundingClientRect()(transform 이 적용된 실제 화면 크기)로 계산하므로
+       확대·이동 상태에서도 손가락·마우스가 닿은 정확한 픽셀에 그려집니다. */
+
+  var viewPointers = {};   /* 지금 닿고 있는 포인터(캔버스): pointerId → { id, x, y } */
+  var viewGesture = null;  /* 두 손가락 핀치 기준값 */
+  var panStart = null;     /* 1포인터 화면 이동 기준값 */
+  var strokeBaseCanvas = null;  /* 이번 획을 긋기 직전 캔버스 사본(두 손가락이 되면 획을 되돌리기 위함) */
+
+  function clampViewScale(v) {
+    v = Number(v);
+    if (!isFinite(v)) v = 1;
+    v = Math.min(VIEW_MAX, Math.max(VIEW_MIN, v));
+    return Math.round(v * 1000) / 1000;
+  }
+
+  /* 보드 크기는 변환하지 않으므로 getBoundingClientRect 가 확대 전 크기입니다.
+     캔버스(보드×배율)가 보드 화면을 항상 덮도록 viewX ∈ [W(1-s), 0], viewY ∈ [H(1-s), 0] 으로 제한합니다. */
+  function clampViewPos() {
+    var s = clampViewScale(dr.viewScale);
+    dr.viewScale = s;
+    if (s <= 1) { dr.viewScale = 1; dr.viewX = 0; dr.viewY = 0; return; }
+    var b = els.board ? els.board.getBoundingClientRect() : null;
+    if (!b || !b.width || !b.height) return;
+    var minX = -b.width * (s - 1);
+    var minY = -b.height * (s - 1);
+    dr.viewX = Math.min(0, Math.max(minX, dr.viewX));
+    dr.viewY = Math.min(0, Math.max(minY, dr.viewY));
+  }
+
+  function traceIsMovable() { return !!(dr.traceUrl && dr.traceUnlocked && !dr.traceHidden); }
+
+  function renderView() {
+    var s = clampViewScale(dr.viewScale);
+    dr.viewScale = s;
+    if (s <= 1) {
+      dr.viewScale = 1;
+      dr.viewX = 0;
+      dr.viewY = 0;
+      dr.viewPan = false;
+      dr.viewPanning = false;
+      panStart = null;
+    } else {
+      clampViewPos();
+    }
+    if (els.zoom) {
+      els.zoom.style.transform = 'translate(' + dr.viewX.toFixed(2) + 'px, ' + dr.viewY.toFixed(2) + 'px) scale(' + s.toFixed(3) + ')';
+    }
+    var pct = Math.round(s * 100);
+    var locked = traceIsMovable();
+    if (els.zoomPct) {
+      els.zoomPct.textContent = pct + '%';
+      els.zoomPct.classList.toggle('is-zoomed', s > 1);
+      els.zoomPct.setAttribute('aria-label', '화면 배율 ' + pct + '%, 누르면 100%로 되돌리기');
+      els.zoomPct.disabled = locked;
+      els.zoomPct.title = locked ? '밑그림 위치·크기 조절을 🔒 고정한 뒤 확대할 수 있어요' : '누르면 100%로 되돌리기';
+    }
+    if (els.zoomOut) {
+      els.zoomOut.disabled = locked || s <= VIEW_MIN;
+      els.zoomOut.title = locked ? '밑그림 위치·크기 조절을 🔒 고정한 뒤 확대할 수 있어요' : (s <= VIEW_MIN ? '이미 100% 에요' : '축소');
+    }
+    if (els.zoomIn) {
+      els.zoomIn.disabled = locked || s >= VIEW_MAX;
+      els.zoomIn.title = locked ? '밑그림 위치·크기 조절을 🔒 고정한 뒤 확대할 수 있어요' : (s >= VIEW_MAX ? '최대 400% 에요' : '확대');
+    }
+    if (els.zoomPan) {
+      els.zoomPan.disabled = locked || s <= VIEW_MIN;
+      els.zoomPan.setAttribute('aria-pressed', dr.viewPan && !els.zoomPan.disabled ? 'true' : 'false');
+      els.zoomPan.title = locked ? '밑그림 위치·크기 조절을 🔒 고정한 뒤 확대할 수 있어요'
+        : (s <= VIEW_MIN ? '100%에서는 이동할 곳이 없어요. 먼저 ＋ 로 확대해 보세요.'
+          : (dr.viewPan ? '이동 모드 끄기 — 1손가락으로 그리기' : '켜면 1손가락 드래그로 확대된 화면을 옮겨요'));
+    }
+    if (els.zoomState) els.zoomState.hidden = !(s > 1);
+    var panOn = dr.viewPan && s > 1;
+    if (els.board) {
+      els.board.classList.toggle('is-view-pan', panOn);
+      els.board.classList.toggle('is-view-panning', !!(panOn && dr.viewPanning));
+    }
+  }
+
+  function resetView() {
+    dr.viewScale = 1;
+    dr.viewX = 0;
+    dr.viewY = 0;
+    dr.viewPan = false;
+    dr.viewPanning = false;
+    panStart = null;
+    viewPointers = {};
+    viewGesture = null;
+    renderView();
+  }
+
+  /* focal: 보드 기준 픽셀 {x, y} — 그 점이 제자리에 머물도록 이동량을 맞춥니다. 없으면 보드 가운데. */
+  function setViewScale(next, focal) {
+    var s0 = dr.viewScale;
+    var s1 = clampViewScale(next);
+    if (s1 === s0) { clampViewPos(); renderView(); return; }
+    var b = els.board ? els.board.getBoundingClientRect() : null;
+    var fx = b && b.width ? (focal ? focal.x : b.width / 2) : 0;
+    var fy = b && b.height ? (focal ? focal.y : b.height / 2) : 0;
+    var ratio = s1 / s0;
+    dr.viewX = fx - (fx - dr.viewX) * ratio;
+    dr.viewY = fy - (fy - dr.viewY) * ratio;
+    dr.viewScale = s1;
+    if (s1 <= VIEW_MIN) { dr.viewScale = 1; dr.viewX = 0; dr.viewY = 0; }
+    clampViewPos();
+    if (dr.viewScale <= 1) { dr.viewPan = false; dr.viewPanning = false; panStart = null; }
+    renderView();
+  }
+
+  /* ＋/－ 버튼 — 50% 눈금에 맞춰 올리고 내립니다(핀치로 137% 같은 값이어도 다음 누름은 150%·100%). */
+  function zoomStep(dir) {
+    if (traceIsMovable()) return;
+    var cur = dr.viewScale;
+    var next;
+    if (dir > 0) next = Math.floor(cur / VIEW_STEP + 1e-6) * VIEW_STEP + VIEW_STEP;
+    else next = Math.ceil(cur / VIEW_STEP - 1e-6) * VIEW_STEP - VIEW_STEP;
+    next = clampViewScale(next);
+    if (next === cur) { renderView(); return; }
+    setViewScale(next, null);
+  }
+
+  /* 보드(뷰포트)의 포인터 위치 — 보드 왼쪽 위 기준 픽셀 */
+  function boardPointOf(ev) {
+    var b = els.board.getBoundingClientRect();
+    return { x: ev.clientX - b.left, y: ev.clientY - b.top };
+  }
+
+  function onBoardWheel(e) {
+    if (!els.board || !els.zoom) return;
+    if (traceIsMovable()) return;   /* 밑그림 크기 조절 휠은 #dr-trace-handle 이 처리 */
+    var withCtrl = !!(e.ctrlKey || e.metaKey);
+    if (!withCtrl && !dr.viewPan) return;   /* 그냥 휠은 평소처럼 페이지 스크롤 */
+    e.preventDefault();
+    var f = Math.exp(-e.deltaY * 0.0015);
+    if (f > 1.6) f = 1.6;
+    if (f < 0.625) f = 0.625;
+    setViewScale(dr.viewScale * f, boardPointOf(e));
+  }
+
+  function viewPointerList() {
+    var out = [];
+    for (var k in viewPointers) {
+      if (Object.prototype.hasOwnProperty.call(viewPointers, k)) out.push(viewPointers[k]);
+    }
+    return out;
+  }
+
+  function captureCanvasPointer(e) {
+    var c = canvas();
+    if (c && c.setPointerCapture) {
+      try { c.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+    }
+  }
+
+  /* 두 손가락 핀치 시작 — 시작 거리·가운데 점·배율을 기억합니다. */
+  function beginViewPinch() {
+    var list = viewPointerList();
+    if (list.length < 2) { viewGesture = null; return; }
+    var a = list[0], b2 = list[1];
+    var br = els.board.getBoundingClientRect();
+    var dx = b2.x - a.x, dy = b2.y - a.y;
+    var mx = (a.x + b2.x) / 2 - br.left;
+    var my = (a.y + b2.y) / 2 - br.top;
+    viewGesture = {
+      idA: a.id, idB: b2.id,
+      d0: Math.max(1, Math.sqrt(dx * dx + dy * dy)),
+      mx0: mx, my0: my,
+      s0: dr.viewScale, x0: dr.viewX, y0: dr.viewY
+    };
+    dr.viewPanning = false;
+    panStart = null;
+    renderView();
+  }
+
+  function updateViewPinch() {
+    var g = viewGesture;
+    if (!g) return;
+    var a = viewPointers[g.idA], b2 = viewPointers[g.idB];
+    if (!a || !b2) return;
+    var br = els.board.getBoundingClientRect();
+    if (!br.width || !br.height) return;
+    var dx = b2.x - a.x, dy = b2.y - a.y;
+    var d = Math.sqrt(dx * dx + dy * dy);
+    var s1 = clampViewScale(g.s0 * (d / g.d0));
+    if (s1 <= VIEW_MIN) {
+      dr.viewScale = 1; dr.viewX = 0; dr.viewY = 0;
+      renderView();
+      return;
+    }
+    var mx = (a.x + b2.x) / 2 - br.left;
+    var my = (a.y + b2.y) / 2 - br.top;
+    var ratio = s1 / g.s0;
+    /* 핀치를 시작할 때 가운데 점 아래에 있던 그림이 지금 가운데 점 아래에 그대로 머물도록 */
+    dr.viewScale = s1;
+    dr.viewX = mx - (g.mx0 - g.x0) * ratio;
+    dr.viewY = my - (g.my0 - g.y0) * ratio;
+    clampViewPos();
+    renderView();
+  }
+
+  function saveStrokeBase() {
+    var c = canvas();
+    if (!c) return;
+    if (!strokeBaseCanvas) {
+      strokeBaseCanvas = document.createElement('canvas');
+      strokeBaseCanvas.width = CANVAS_W;
+      strokeBaseCanvas.height = CANVAS_H;
+    }
+    var g = strokeBaseCanvas.getContext('2d');
+    g.save();
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 1;
+    g.clearRect(0, 0, CANVAS_W, CANVAS_H);
+    g.drawImage(c, 0, 0);
+    g.restore();
+  }
+
+  function restoreStrokeBase() {
+    var g = ctx();
+    if (!g || !strokeBaseCanvas) return;
+    g.save();
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 1;
+    g.clearRect(0, 0, CANVAS_W, CANVAS_H);
+    g.drawImage(strokeBaseCanvas, 0, 0);
+    g.restore();
+  }
+
+  /* 그리던 획이 두 번째 손가락을 만나면 — 방금 시작한 획을 되돌려 핀치 자국(점)이 남지 않게 합니다. */
+  function cancelStroke() {
+    if (!dr.drawing) return;
+    dr.drawing = false;
+    dr.pointerId = null;
+    var g = ctx();
+    if (g) {
+      g.closePath();
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = 'source-over';
+    }
+    if (dr.undo.length) dr.undo.pop();
+    dr.redo = [];
+    restoreStrokeBase();
+    drawToolbar();
+  }
+
   /* ---------------- 색·굵기 그리기 ---------------- */
 
   function drawColorPicker() {
@@ -838,13 +1106,35 @@
   function onPointerDown(e) {
     if (e.pointerType === 'mouse' && typeof e.button === 'number' && e.button !== 0) return;
     /* 밑그림 위치·크기 조절 중에는 캔버스에 선이 그려지지 않게 막습니다(핸들이 위에서 입력을 받고 있음). */
-    if (dr.traceUnlocked && dr.traceUrl && !dr.traceHidden) return;
+    if (traceIsMovable()) return;
+
+    viewPointers[e.pointerId] = { id: e.pointerId, x: e.clientX, y: e.clientY, type: e.pointerType || 'mouse' };
+    var count = viewPointerList().length;
+
+    /* 두 손가락 → 핀치 확대·축소 + 두 손가락 화면 이동. 그리던 획이 있으면 되돌리고 핀치로 바꿉니다. */
+    if (count >= 2) {
+      if (dr.drawing) cancelStroke();
+      captureCanvasPointer(e);
+      beginViewPinch();
+      e.preventDefault();
+      return;
+    }
+
+    /* 🖐 이동 모드(확대 중) — 1포인터 드래그는 화면 이동만 하고 그림은 그리지 않습니다. */
+    if (dr.viewPan && dr.viewScale > 1) {
+      captureCanvasPointer(e);
+      dr.viewPanning = true;
+      panStart = { pid: e.pointerId, sx: e.clientX, sy: e.clientY, x0: dr.viewX, y0: dr.viewY };
+      renderView();
+      e.preventDefault();
+      return;
+    }
+
     var g = ctx();
     if (!g) return;
+    saveStrokeBase();
     pushUndo();
-    if (canvas().setPointerCapture) {
-      try { canvas().setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
-    }
+    captureCanvasPointer(e);
     dr.drawing = true;
     dr.pointerId = e.pointerId;
     dr.changed = true;
@@ -858,6 +1148,23 @@
   }
 
   function onPointerMove(e) {
+    if (viewPointers[e.pointerId]) {
+      viewPointers[e.pointerId].x = e.clientX;
+      viewPointers[e.pointerId].y = e.clientY;
+    }
+
+    if (viewGesture) { updateViewPinch(); e.preventDefault(); return; }
+
+    if (dr.viewPanning) {
+      if (!panStart || panStart.pid !== e.pointerId) return;
+      dr.viewX = panStart.x0 + (e.clientX - panStart.sx);
+      dr.viewY = panStart.y0 + (e.clientY - panStart.sy);
+      clampViewPos();
+      renderView();
+      e.preventDefault();
+      return;
+    }
+
     if (!dr.drawing) return;
     if (dr.pointerId !== null && e.pointerId !== dr.pointerId) return;
     var g = ctx();
@@ -869,7 +1176,41 @@
   }
 
   function onPointerUp(e) {
+    if (viewPointers[e.pointerId]) delete viewPointers[e.pointerId];
+    var remain = viewPointerList();
+    var cancelled = (e.type === 'pointercancel' || e.type === 'pointerleave');
+
+    if (viewGesture) {
+      if (remain.length >= 2) { beginViewPinch(); return; }
+      viewGesture = null;
+      dr.viewPanning = false;
+      panStart = null;
+      if (remain.length === 1 && !cancelled && dr.viewScale > 1) {
+        /* 한 손가락이 남으면 그 손가락으로 화면 이동을 이어 갑니다(그리기로 번지지 않게). */
+        var rest = remain[0];
+        dr.viewPanning = true;
+        panStart = { pid: rest.id, sx: rest.x, sy: rest.y, x0: dr.viewX, y0: dr.viewY };
+      }
+      renderView();
+      return;
+    }
+
+    if (dr.viewPanning || (panStart && panStart.pid === e.pointerId)) {
+      var wasDriver = !!(panStart && panStart.pid === e.pointerId);
+      if (remain.length === 1 && !cancelled && wasDriver) {
+        var r2 = remain[0];
+        dr.viewPanning = true;
+        panStart = { pid: r2.id, sx: r2.x, sy: r2.y, x0: dr.viewX, y0: dr.viewY };
+      } else if (!remain.length || wasDriver) {
+        dr.viewPanning = false;
+        panStart = null;
+      }
+      renderView();
+      return;
+    }
+
     if (!dr.drawing) return;
+    if (dr.pointerId !== null && e.pointerId !== dr.pointerId) return;
     dr.drawing = false;
     dr.pointerId = null;
     var g = ctx();
@@ -922,6 +1263,7 @@
 
   function openEditor(item) {
     clearTrace();
+    resetView();
     st.editingId = item ? item.id : '';
     dr.undo = [];
     dr.redo = [];
@@ -952,6 +1294,7 @@
     clearCanvas();
     dr.changed = false;
     clearTrace();
+    resetView();
     setStage('gallery');
     root.scrollTo(0, 0);
   }
@@ -1049,6 +1392,13 @@
       title: $('dr-title'),
       canvas: $('dr-canvas'),
       board: $('dr-board'),
+      zoom: $('dr-zoom'),
+      zoomBar: $('dr-zoom-bar'),
+      zoomOut: $('dr-zoom-out'),
+      zoomPct: $('dr-zoom-pct'),
+      zoomIn: $('dr-zoom-in'),
+      zoomState: $('dr-zoom-state'),
+      zoomPan: $('dr-zoom-pan'),
       chip: $('dr-color-chip'),
       spec: $('dr-spectrum'),
       specMarker: $('dr-spectrum-marker'),
@@ -1096,6 +1446,28 @@
     if (els.download) els.download.addEventListener('click', downloadEditor);
     if (els.deleteBtn) els.deleteBtn.addEventListener('click', deleteEditorItem);
 
+    /* 화면 확대·이동 — － / 배율(누르면 100% 복귀) / ＋ / 🖐 이동 토글 / Ctrl·휠 */
+    if (els.zoomOut) els.zoomOut.addEventListener('click', function () { zoomStep(-1); });
+    if (els.zoomIn) els.zoomIn.addEventListener('click', function () { zoomStep(1); });
+    if (els.zoomPct) {
+      els.zoomPct.addEventListener('click', function () {
+        if (dr.viewScale <= 1 && dr.viewX === 0 && dr.viewY === 0) return;
+        resetView();
+        toast('화면을 100%로 되돌렸어요.');
+      });
+    }
+    if (els.zoomPan) {
+      els.zoomPan.addEventListener('click', function () {
+        if (dr.viewScale <= 1 || traceIsMovable()) return;
+        dr.viewPan = !dr.viewPan;
+        renderView();
+        toast(dr.viewPan
+          ? '🖐 이동 모드 — 손가락 하나로 확대된 화면을 옮겨 보세요. 다시 누르면 그리기로 돌아와요.'
+          : '✏️ 그리기 모드 — 1손가락은 그리기, 2손가락은 확대·이동이에요.');
+      });
+    }
+    if (els.board) els.board.addEventListener('wheel', onBoardWheel, { passive: false });
+
     /* 밑그림 — 불러오기·연하기·숨기기·크기·위치/고정·원래대로·지우기 */
     if (els.traceBtn && els.traceInput) {
       els.traceBtn.addEventListener('click', function () { els.traceInput.click(); });
@@ -1129,12 +1501,19 @@
     if (els.traceLock) {
       els.traceLock.addEventListener('click', function () {
         if (!dr.traceUrl) return;
+        var wasZoomed = dr.viewScale > 1 || dr.viewPan;
         dr.traceUnlocked = !dr.traceUnlocked;
         /* 숨김 상태에서 위치/크기를 누르면 자동으로 다시 보이게 합니다. */
         if (dr.traceHidden) dr.traceHidden = false;
         resetTracePointers();
+        /* 밑그림을 옮기고 키우는 동안에는 화면 확대를 잠시 내려놓습니다(입력이 서로 겹치지 않게). */
+        if (dr.traceUnlocked) resetView();
         renderTrace();
-        if (dr.traceUnlocked) toast('밑그림을 끌어서 옮기고, 두 손가락(마우스 휠)으로 크기를 바꿔 보세요. 다 되면 🔒 고정을 누르세요.');
+        if (dr.traceUnlocked) {
+          toast(wasZoomed
+            ? '화면을 100%로 돌리고 밑그림 위치·크기 조절 모드로 바꿨어요. 🔒 고정을 누른 뒤 다시 확대할 수 있어요.'
+            : '밑그림을 끌어서 옮기고, 두 손가락(마우스 휠)으로 크기를 바꿔 보세요. 다 되면 🔒 고정을 누르세요.');
+        }
       });
     }
     if (els.traceReset) {
@@ -1322,6 +1701,7 @@
     st.shown = false;
     dr.undo = []; dr.redo = []; dr.drawing = false;
     clearTrace();
+    resetView();
     if (els.list) els.list.innerHTML = '';
     if (els.gallery) els.gallery.hidden = false;
     if (els.editor) els.editor.hidden = true;
@@ -1354,6 +1734,10 @@
         trace: {
           on: !!dr.traceUrl, opacity: dr.traceOpacity, hidden: dr.traceHidden,
           x: dr.traceX, y: dr.traceY, scale: dr.traceScale, unlocked: dr.traceUnlocked
+        },
+        view: {
+          scale: dr.viewScale, x: dr.viewX, y: dr.viewY,
+          pan: dr.viewPan, panning: dr.viewPanning
         }
       };
     },

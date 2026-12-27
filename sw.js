@@ -2,7 +2,7 @@
    앱 껍데기(화면·코드·스타일)는 **네트워크 우선**으로 받아 새 배포가 바로 반영되고,
    인터넷이 없을 때만 저장해 둔 사본을 씁니다.
    기록 데이터(*.enc.json · vault.enc.json · emoji-ko.json)는 항상 새로 확인합니다. */
-const CACHE = 'ijeong-v4';
+const CACHE = 'ijeong-v5';
 const SHELL = [
   './',
   './index.html',
